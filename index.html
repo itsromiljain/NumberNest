@@ -48,6 +48,31 @@ const unlocked=()=>{let n=1;while(n<ORDER.length&&mastered(ORDER[n-1]))n++;retur
 const stars=()=>D.rounds.reduce((n,r)=>n+r.n,0);
 const NAMES={mul:"Fill the plates",div:"Share cookies",tab:"Table recipes",add:"Warm-up",pat:"Pattern puzzle"};
 const TIPS={9:"Chef trick: 9 groups is 10 groups take away 1 group.",4:"Chef trick: for 4 times, double, then double again.",5:"Chef trick: 5 times is half of 10 times.",6:"Chef trick: 6 times is 5 times plus one more group.",8:"Chef trick: for 8 times, double three times.",10:"Chef trick: 10 times puts a 0 after the number."};
+function backup(name,data){
+  const f=new File([JSON.stringify(data)],name,{type:"application/json"});
+  if(navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=name;a.click();
+}
+function pickFile(done){
+  const i=document.createElement("input");i.type="file";i.accept=".json,application/json";
+  i.onchange=async()=>{try{done(JSON.parse(await i.files[0].text()))}catch{alert("That file is not a backup for this game.")}};
+  i.click();
+}
+const lv=m=>D.lv?.[m]?.l||1;
+function level(m,first){
+  D.lv??={};const x=D.lv[m]??={l:1,up:0};
+  if(first>=5){if(++x.up>=2&&x.l<3){x.l++;x.up=0;return true}}else{x.up=0;if(first<=2&&x.l>1)x.l--}
+  return false;
+}
+function restore(b){
+  if(b?.app!=="numbernest")throw 0;
+  for(const [k,v] of Object.entries(b.data.facts||{}))if(/^\d+x\d+$/.test(k)&&!(k in D.facts))D.facts[k]=!!v;
+  const have=new Set(D.rounds.map(r=>r.at));
+  for(const r of b.data.rounds||[])if(NAMES[r.mode]&&Number(r.at)&&!have.has(r.at))D.rounds.push({at:Number(r.at),mode:r.mode,t:Number(r.t)||null,n:Number(r.n)||0,first:Number(r.first)||0});
+  D.rounds.sort((a,b)=>b.at-a.at);
+  for(const m of Object.keys(NAMES)){const l=Math.min(3,Number(b.data.lv?.[m]?.l)||1);if(l>lv(m)){D.lv??={};D.lv[m]={l,up:0}}}
+  save();parents();
+}
 function home(){
   S=null;
   el(`<h1>🪺 NumberNest</h1><h2>🍪 Cookie Bakery</h2><p>⭐ ${stars()} orders baked</p>
@@ -64,11 +89,12 @@ function start(mode,t){S={mode,t,i:0,first:0,used:[]};next()}
 function question(){
   const m=S.mode;let q,k;
   do{
-    if(m==="mul"){const a=rnd(2,5),b=rnd(1,5);q={a,b,ans:a*b};k=a+"x"+b}
-    else if(m==="div"){const a=rnd(2,4),b=rnd(2,5);q={a,b,ans:b};k=a*b+"d"+a}
+    const L=lv(m)-1;
+    if(m==="mul"){const a=rnd([2,2,3][L],[5,6,9][L]),b=rnd([1,2,3][L],[5,7,10][L]);q={a,b,ans:a*b};k=a+"x"+b}
+    else if(m==="div"){const a=rnd([2,2,3][L],[4,5,6][L]),b=rnd([2,3,4][L],[5,7,9][L]);q={a,b,ans:b};k=a*b+"d"+a}
     else if(m==="tab"){const weak=shuffle([...Array(10)].map((_,i)=>i+1).filter(b=>!D.facts[S.t+"x"+b])).filter(b=>!S.used.includes(S.t+"x"+b));const b=weak.length?weak[0]:rnd(1,10);q={a:S.t,b,ans:S.t*b};k=S.t+"x"+b}
-    else if(m==="add"){const sub=Math.random()<.5,a=rnd(sub?8:4,sub?20:12),b=rnd(2,sub?a-1:9);q={a,b,sub,ans:sub?a-b:a+b};k=a+(sub?"-":"+")+b}
-    else{const step=[2,5,10,3][rnd(0,3)],s=step*rnd(1,4),seq=[0,1,2,3,4].map(i=>s+i*step),gap=rnd(2,4);q={seq,gap,ans:seq[gap],step};k="p"+seq[0]+","+step+","+gap}
+    else if(m==="add"){const sub=Math.random()<.5,a=rnd(sub?[8,20,50][L]:[4,12,25][L],sub?[20,50,100][L]:[12,35,60][L]),b=rnd([2,5,11][L],sub?Math.min(a-1,[19,30,49][L]):[9,15,40][L]);q={a,b,sub,ans:sub?a-b:a+b};k=a+(sub?"-":"+")+b}
+    else{const step=[[2,5,10,3],[3,4,6,9],[4,6,7,8]][L][rnd(0,3)],down=L===2&&Math.random()<.5,s=step*(down?rnd(5,9):rnd(1,4)),seq=[0,1,2,3,4].map(i=>s+(down?-i:i)*step),gap=rnd(2,4);q={seq,gap,ans:seq[gap],step};k="p"+seq[0]+","+step+","+gap}
   }while(S.used.includes(k));
   S.used.push(k);q.k=k;return q;
 }
@@ -79,7 +105,7 @@ function next(){
   if(m==="mul"){text=`${q.a} plates with ${q.b} cookies each. Tap each plate to fill it.`;body=`<div class="row">${[...Array(q.a)].map((_,i)=>`<button class="plate" id="pl${i}">Tap me</button>`).join("")}</div>`}
   else if(m==="div"){text=`Share ${q.a*q.b} cookies with ${q.a} friends. Tap the button to deal one to each friend.`;body=`<div class="tray" id="jar">${C(q.a*q.b)}</div><div class="row">${[...Array(q.a)].map((_,i)=>`<div class="plate" id="pl${i}"></div>`).join("")}</div><button id="deal">Give one each</button>`}
   else if(m==="tab"){text=`What is ${q.a} times ${q.b}?`;body=`<div class="q">${q.a} × ${q.b} = ?</div><div class="tray" id="peek" hidden>${[...Array(q.b)].map(()=>`<div>${C(q.a)}</div>`).join("")}</div><button id="show">👀 Show cookies</button>${TIPS[q.a]?`<p class="tip">${TIPS[q.a]}</p>`:""}`}
-  else if(m==="add"){text=q.sub?`You baked ${q.a} cookies and sold ${q.b}. How many are left?`:`You baked ${q.a} cookies, then ${q.b} more. How many now?`;body=`<div class="tray">${q.sub?C(q.a-q.b)+`<span style="opacity:.25">${C(q.b)}</span>`:C(q.a)+" ➕ "+C(q.b)}</div>${!q.sub&&q.a+q.b>10&&q.a<10?`<p class="tip">Chef trick: fill up to 10 first, then add the rest.</p>`:""}`}
+  else if(m==="add"){text=q.sub?`You baked ${q.a} cookies and sold ${q.b}. How many are left?`:`You baked ${q.a} cookies, then ${q.b} more. How many now?`;body=`<div class="tray">${(q.sub?q.a:q.a+q.b)>20?`${q.a} ${q.sub?"−":"+"} ${q.b}`:q.sub?C(q.a-q.b)+`<span style="opacity:.25">${C(q.b)}</span>`:C(q.a)+" ➕ "+C(q.b)}</div>${!q.sub&&q.a+q.b>10&&q.a<10?`<p class="tip">Chef trick: fill up to 10 first, then add the rest.</p>`:""}`}
   else{text="Which number is missing?";body=`<div class="row">${q.seq.map((v,i)=>`<div class="tray">🍪<br>${i===q.gap?"?":v}</div>`).join("")}</div>`}
   const step=Math.max(1,q.ans>10?2:1);
   const opts=new Set([q.ans]);const near=[q.ans+1,q.ans-1,q.ans+2,q.ans-2,q.ans+(q.a||q.step||step),q.ans-(q.a||q.step||step),q.ans+10];
@@ -96,21 +122,21 @@ function next(){
     if(+b.dataset.v!==q.ans){missed=true;b.disabled=true;msg.textContent="Good try. Count again!";say(msg.textContent);if($("peek"))$("peek").hidden=false;return}
     done=true;if(!missed)S.first++;
     if(m==="mul"||m==="tab"){D.facts[q.k]=!missed;save()}
-    msg.textContent="🌟 Yummy! "+(m==="mul"||m==="tab"?`${q.a} × ${q.b} = ${q.ans}`:m==="div"?`${q.a*q.b} ÷ ${q.a} = ${q.ans}`:m==="add"?`${q.a} ${q.sub?"−":"+"} ${q.b} = ${q.ans}`:`counting by ${q.step}s`);say(msg.textContent.slice(2));
+    msg.textContent="🌟 Yummy! "+(m==="mul"||m==="tab"?`${q.a} × ${q.b} = ${q.ans}`:m==="div"?`${q.a*q.b} ÷ ${q.a} = ${q.ans}`:m==="add"?`${q.a} ${q.sub?"−":"+"} ${q.b} = ${q.ans}`:`the pattern moves by ${q.step}`);say(msg.textContent.slice(2));
     const cur=S;setTimeout(()=>{if(S===cur){S.i++;next()}},2200);
   });
   say(text);
 }
 function finish(){
-  const {mode,t,first}=S;D.rounds.unshift({at:Date.now(),mode,t:t||null,n:ROUND,first});D.rounds=D.rounds.slice(0,500);save();
-  el(`<h1>👩‍🍳 Great baking!</h1><p style="font-size:64px;margin:0">${C(ROUND)}</p><button class="big" id="a">Bake again</button><button class="big" id="h">Home</button>`);
+  const {mode,t,first}=S;D.rounds.unshift({at:Date.now(),mode,t:t||null,n:ROUND,first});D.rounds=D.rounds.slice(0,500);const up=mode!=="tab"&&level(mode,first);save();
+  el(`<h1>👩‍🍳 Great baking!</h1>${up?"<h2>🎉 New level unlocked!</h2>":""}<p style="font-size:64px;margin:0">${C(ROUND)}</p><button class="big" id="a">Bake again</button><button class="big" id="h">Home</button>`);
   on("a",()=>start(mode,t));on("h",home);say("Great baking!");
 }
 function parents(){
   el(`<div class="row top"><button id="h">🏠</button></div><h2>Progress</h2><p>Green: right first time last time. Red: needs practice.</p>
   ${ORDER.map(t=>`<b>${t} times</b><div class="grid">${[...Array(10)].map((_,i)=>{const f=D.facts[t+"x"+(i+1)];return`<span class="${f===true?"ok":f===false?"no":""}">×${i+1}</span>`}).join("")}</div>`).join("")}
-  <h3>Recent rounds</h3>${D.rounds.slice(0,30).map(r=>`<div>${new Date(Number(r.at)).toLocaleDateString()} · ${NAMES[r.mode]||""}${r.t?" "+Number(r.t):""} · ${Number(r.first)}/${Number(r.n)} first try</div>`).join("")||"<p>None yet</p>"}`);
-  on("h",home);
+  <p>Levels: ${Object.keys(NAMES).filter(m=>m!=="tab").map(m=>NAMES[m]+" "+lv(m)).join(" · ")}</p><div class="row"><button id="bk">💾 Backup</button><button id="rs">📂 Restore</button></div><h3>Recent rounds</h3>${D.rounds.slice(0,30).map(r=>`<div>${new Date(Number(r.at)).toLocaleDateString()} · ${NAMES[r.mode]||""}${r.t?" "+Number(r.t):""} · ${Number(r.first)}/${Number(r.n)} first try</div>`).join("")||"<p>None yet</p>"}`);
+  on("h",home);on("bk",()=>backup("numbernest-backup.json",{app:"numbernest",data:D}));on("rs",()=>pickFile(restore));
 }
 navigator.storage?.persist?.();
 if("serviceWorker" in navigator&&!window.claude)navigator.serviceWorker.register("sw.js").catch(()=>{});

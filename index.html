@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NumberNest</title>
+<meta name="claude:search" content="NumberNest is a maths game for young children. The child fills cookie orders to practise multiplication, sharing, times tables, adding, subtracting and number patterns. A grown-ups screen shows progress.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NumberNest">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#fff4e2;--card:#fff;--ink:#4a2c17;--acc:#e8722c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 ui-rounded,system-ui,sans-serif;text-align:center}
+main{max-width:640px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+button{font:inherit;font-weight:800;color:var(--ink);border:0;border-radius:18px;background:var(--card);box-shadow:0 4px 0 #0002;padding:12px 18px;touch-action:manipulation;cursor:pointer}
+button:disabled{opacity:.35}
+.big{display:block;width:100%;margin:12px 0;font-size:22px;padding:18px}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0}
+.top{justify-content:space-between;align-items:center;margin:0}
+.ans{font-size:34px;min-width:96px;background:#ffd978}
+.q{font-size:24px;font-weight:800;margin:10px 0}
+.plate{min-width:96px;min-height:92px;padding:8px;font-size:22px;border:3px dashed #d9a86c;line-height:1.25;max-width:140px;word-break:break-all}
+.tray{background:var(--card);border-radius:20px;padding:12px;font-size:24px;line-height:1.4;word-break:break-all}
+#msg{min-height:1.6em;font-size:22px;font-weight:800}
+.tip{background:#ffe9b8;border-radius:14px;padding:10px;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;font-size:12px;margin-bottom:12px}
+.grid span{background:var(--card);border-radius:6px;padding:4px 0}
+.grid .ok{background:#a8e0a0}.grid .no{background:#ffb4a2}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const app=document.getElementById("app"),ORDER=[2,10,5,4,3,9,6,7,8],ROUND=6;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let D=store.get("cb-data",{facts:{},rounds:[]}),S=null;
+const save=()=>store.set("cb-data",D);
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="en-US";u.rate=.85;speechSynthesis.speak(u)}catch{}}
+const el=h=>{app.innerHTML=h},$=id=>document.getElementById(id),on=(id,f)=>$(id).onclick=f;
+const C=n=>"🍪".repeat(n);
+/* a table is mastered when 8 of its 10 facts were last answered first time */
+const mastered=t=>[...Array(10)].filter((_,i)=>D.facts[t+"x"+(i+1)]).length>=8;
+const unlocked=()=>{let n=1;while(n<ORDER.length&&mastered(ORDER[n-1]))n++;return ORDER.slice(0,n)};
+const stars=()=>D.rounds.reduce((n,r)=>n+r.n,0);
+const NAMES={mul:"Fill the plates",div:"Share cookies",tab:"Table recipes",add:"Warm-up",pat:"Pattern puzzle"};
+const TIPS={9:"Chef trick: 9 groups is 10 groups take away 1 group.",4:"Chef trick: for 4 times, double, then double again.",5:"Chef trick: 5 times is half of 10 times.",6:"Chef trick: 6 times is 5 times plus one more group.",8:"Chef trick: for 8 times, double three times.",10:"Chef trick: 10 times puts a 0 after the number."};
+function home(){
+  S=null;
+  el(`<h1>🪺 NumberNest</h1><h2>🍪 Cookie Bakery</h2><p>⭐ ${stars()} orders baked</p>
+  ${Object.entries(NAMES).map(([k,v])=>`<button class="big" id="${k}">${{mul:"🧁",div:"🤝",tab:"📖",add:"🔥",pat:"🧩"}[k]} ${v}</button>`).join("")}
+  <button id="p">Grown-ups</button>`);
+  Object.keys(NAMES).forEach(k=>on(k,()=>k==="tab"?recipes():start(k)));on("p",parents);
+}
+function recipes(){
+  const u=unlocked();
+  el(`<div class="row top"><button id="h">🏠</button></div><h2>Pick a recipe</h2><div class="row">${ORDER.map(t=>`<button class="ans" id="r${t}" ${u.includes(t)?"":"disabled"}>${u.includes(t)?(mastered(t)?"⭐ ":"")+t:"🔒 "+t}</button>`).join("")}</div>`);
+  on("h",home);u.forEach(t=>on("r"+t,()=>start("tab",t)));
+}
+function start(mode,t){S={mode,t,i:0,first:0,used:[]};next()}
+function question(){
+  const m=S.mode;let q,k;
+  do{
+    if(m==="mul"){const a=rnd(2,5),b=rnd(1,5);q={a,b,ans:a*b};k=a+"x"+b}
+    else if(m==="div"){const a=rnd(2,4),b=rnd(2,5);q={a,b,ans:b};k=a*b+"d"+a}
+    else if(m==="tab"){const weak=shuffle([...Array(10)].map((_,i)=>i+1).filter(b=>!D.facts[S.t+"x"+b])).filter(b=>!S.used.includes(S.t+"x"+b));const b=weak.length?weak[0]:rnd(1,10);q={a:S.t,b,ans:S.t*b};k=S.t+"x"+b}
+    else if(m==="add"){const sub=Math.random()<.5,a=rnd(sub?8:4,sub?20:12),b=rnd(2,sub?a-1:9);q={a,b,sub,ans:sub?a-b:a+b};k=a+(sub?"-":"+")+b}
+    else{const step=[2,5,10,3][rnd(0,3)],s=step*rnd(1,4),seq=[0,1,2,3,4].map(i=>s+i*step),gap=rnd(2,4);q={seq,gap,ans:seq[gap],step};k="p"+seq[0]+","+step+","+gap}
+  }while(S.used.includes(k));
+  S.used.push(k);q.k=k;return q;
+}
+function next(){
+  if(S.i===ROUND)return finish();
+  const q=question(),m=S.mode;let missed=false,done=false;
+  let body="",text="",filled=0;
+  if(m==="mul"){text=`${q.a} plates with ${q.b} cookies each. Tap each plate to fill it.`;body=`<div class="row">${[...Array(q.a)].map((_,i)=>`<button class="plate" id="pl${i}">Tap me</button>`).join("")}</div>`}
+  else if(m==="div"){text=`Share ${q.a*q.b} cookies with ${q.a} friends. Tap the button to deal one to each friend.`;body=`<div class="tray" id="jar">${C(q.a*q.b)}</div><div class="row">${[...Array(q.a)].map((_,i)=>`<div class="plate" id="pl${i}"></div>`).join("")}</div><button id="deal">Give one each</button>`}
+  else if(m==="tab"){text=`What is ${q.a} times ${q.b}?`;body=`<div class="q">${q.a} × ${q.b} = ?</div><div class="tray" id="peek" hidden>${[...Array(q.b)].map(()=>`<div>${C(q.a)}</div>`).join("")}</div><button id="show">👀 Show cookies</button>${TIPS[q.a]?`<p class="tip">${TIPS[q.a]}</p>`:""}`}
+  else if(m==="add"){text=q.sub?`You baked ${q.a} cookies and sold ${q.b}. How many are left?`:`You baked ${q.a} cookies, then ${q.b} more. How many now?`;body=`<div class="tray">${q.sub?C(q.a-q.b)+`<span style="opacity:.25">${C(q.b)}</span>`:C(q.a)+" ➕ "+C(q.b)}</div>${!q.sub&&q.a+q.b>10&&q.a<10?`<p class="tip">Chef trick: fill up to 10 first, then add the rest.</p>`:""}`}
+  else{text="Which number is missing?";body=`<div class="row">${q.seq.map((v,i)=>`<div class="tray">🍪<br>${i===q.gap?"?":v}</div>`).join("")}</div>`}
+  const step=Math.max(1,q.ans>10?2:1);
+  const opts=new Set([q.ans]);const near=[q.ans+1,q.ans-1,q.ans+2,q.ans-2,q.ans+(q.a||q.step||step),q.ans-(q.a||q.step||step),q.ans+10];
+  shuffle(near.filter(v=>v>0&&v!==q.ans)).forEach(v=>{if(opts.size<3)opts.add(v)});
+  el(`<div class="row top"><button id="h">🏠</button><span>Order ${S.i+1} of ${ROUND}</span><button id="s" aria-label="Hear it">🔊</button></div>
+  <div class="q">${text}</div>${body}<div id="msg" aria-live="polite"></div><div class="row" id="opts" ${m==="mul"||m==="div"?"hidden":""}>${shuffle([...opts]).map(v=>`<button class="ans" data-v="${v}">${v}</button>`).join("")}</div>`);
+  const msg=$("msg"),ready=t=>{$("opts").hidden=false;msg.textContent=t;say(t)};
+  on("h",home);on("s",()=>say(text));
+  if(m==="mul")[...Array(q.a)].forEach((_,i)=>on("pl"+i,()=>{const p=$("pl"+i);if(p.dataset.f)return;p.dataset.f=1;p.textContent=C(q.b);say(String(++filled*q.b));if(filled===q.a)ready("How many cookies altogether?")}));
+  if(m==="div")on("deal",()=>{filled++;for(let i=0;i<q.a;i++)$("pl"+i).textContent=C(filled);$("jar").textContent=C(q.a*(q.b-filled))||"All shared!";if(filled===q.b){$("deal").hidden=true;ready("How many does each friend get?")}});
+  if(m==="tab")on("show",()=>{$("peek").hidden=false;missed=true});
+  app.querySelectorAll(".ans").forEach(b=>b.onclick=()=>{
+    if(done)return;
+    if(+b.dataset.v!==q.ans){missed=true;b.disabled=true;msg.textContent="Good try. Count again!";say(msg.textContent);if($("peek"))$("peek").hidden=false;return}
+    done=true;if(!missed)S.first++;
+    if(m==="mul"||m==="tab"){D.facts[q.k]=!missed;save()}
+    msg.textContent="🌟 Yummy! "+(m==="mul"||m==="tab"?`${q.a} × ${q.b} = ${q.ans}`:m==="div"?`${q.a*q.b} ÷ ${q.a} = ${q.ans}`:m==="add"?`${q.a} ${q.sub?"−":"+"} ${q.b} = ${q.ans}`:`counting by ${q.step}s`);say(msg.textContent.slice(2));
+    const cur=S;setTimeout(()=>{if(S===cur){S.i++;next()}},2200);
+  });
+  say(text);
+}
+function finish(){
+  const {mode,t,first}=S;D.rounds.unshift({at:Date.now(),mode,t:t||null,n:ROUND,first});D.rounds=D.rounds.slice(0,500);save();
+  el(`<h1>👩‍🍳 Great baking!</h1><p style="font-size:64px;margin:0">${C(ROUND)}</p><button class="big" id="a">Bake again</button><button class="big" id="h">Home</button>`);
+  on("a",()=>start(mode,t));on("h",home);say("Great baking!");
+}
+function parents(){
+  el(`<div class="row top"><button id="h">🏠</button></div><h2>Progress</h2><p>Green: right first time last time. Red: needs practice.</p>
+  ${ORDER.map(t=>`<b>${t} times</b><div class="grid">${[...Array(10)].map((_,i)=>{const f=D.facts[t+"x"+(i+1)];return`<span class="${f===true?"ok":f===false?"no":""}">×${i+1}</span>`}).join("")}</div>`).join("")}
+  <h3>Recent rounds</h3>${D.rounds.slice(0,30).map(r=>`<div>${new Date(Number(r.at)).toLocaleDateString()} · ${NAMES[r.mode]||""}${r.t?" "+Number(r.t):""} · ${Number(r.first)}/${Number(r.n)} first try</div>`).join("")||"<p>None yet</p>"}`);
+  on("h",home);
+}
+navigator.storage?.persist?.();
+if("serviceWorker" in navigator&&!window.claude)navigator.serviceWorker.register("sw.js").catch(()=>{});
+home();
+</script>
+</body>
+</html>
